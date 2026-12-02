@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Spin">
+<meta name="theme-color" content="#f6f9fc">
+<title>Grocery Challenge</title>
+<style>
+  :root {
+    --bg-top: #fbfdff;
+    --bg-bottom: #eef4fa;
+    --ink: #46607f;
+    --ink-soft: #6f86a3;
+    --money: #3fb56b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: linear-gradient(180deg, var(--bg-top), var(--bg-bottom));
+    color: var(--ink);
+    font-family: "Avenir Next", "Avenir", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    cursor: pointer;
+  }
+  #stage {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    padding: env(safe-area-inset-top) 6vw env(safe-area-inset-bottom);
+  }
+  #lines {
+    display: flex; flex-direction: column; align-items: center;
+    gap: min(1.2vh, 1.2vw);
+    text-align: center;
+    transition: opacity .35s ease;
+  }
+  #lines.fading { opacity: 0; }
+  .line {
+    font-size: min(8.5vw, 6.4vh);
+    font-weight: 500;
+    line-height: 1.12;
+    letter-spacing: .005em;
+    white-space: nowrap;
+    animation: appear .22s ease-out;
+  }
+  .line.store {
+    font-size: min(10.5vw, 8vh);
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    margin-bottom: min(.6vh, .6vw);
+  }
+  .line.money { color: var(--money); font-weight: 600; }
+  .line.spinning { color: var(--ink-soft); }
+  .line.money.spinning { color: var(--money); opacity: .75; }
+  .line.landed { animation: land .38s cubic-bezier(.3, 1.6, .5, 1); }
+  @keyframes appear { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @keyframes land { 0% { transform: scale(1); } 45% { transform: scale(1.12); } 100% { transform: scale(1); } }
+  #hint {
+    position: fixed; left: 0; right: 0;
+    bottom: calc(env(safe-area-inset-bottom) + 4vh);
+    text-align: center;
+    font-size: min(3.6vw, 2.4vh);
+    color: var(--ink-soft);
+    opacity: .55;
+    transition: opacity .4s ease;
+  }
+  #hint.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<div id="stage"><div id="lines"></div></div>
+<div id="hint">tap anywhere</div>
+
+<script>
+(() => {
+  // Options mirror the nomozi app (US stores, 1–6 people, its diets and foods to avoid).
+  const STORES = ["Walmart", "Target", "ALDI", "Costco", "Kroger", "Sam’s Club",
+                  "Trader Joe’s", "Whole Foods", "Publix", "H-E-B"];
+  const RESTRICTIONS = ["No chicken", "No beef", "No pork", "No fish",
+                        "Vegetarian", "Vegan", "Pescatarian",
+                        "Gluten-free", "Dairy-free", "Low-carb"];
+  const DINNERS = { min: 3, max: 7 };
+  const PEOPLE = { min: 1, max: 6 };
+  const PER_SERVING = { min: 2.0, max: 4.0 };   // dollars per serving
+  const BUDGET_FLOOR = 15;
+
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const randInt = (a, b) => Math.floor(rand(a, b + 1));
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  const roundTo5 = (n) => Math.max(BUDGET_FLOOR, Math.round(n / 5) * 5);
+
+  const fmtDinners = (n) => `${n} dinner${n === 1 ? "" : "s"}`;
+  const fmtPeople = (n) => `${n} ${n === 1 ? "person" : "people"}`;
+  const fmtMoney = (n) => `$${n}`;
+
+  let round = null;
+  let step = 0;
+  let busy = false;
+  const linesEl = document.getElementById("lines");
+  const hintEl = document.getElementById("hint");
+
+  function newRound() {
+    const dinners = randInt(DINNERS.min, DINNERS.max);
+    const people = randInt(PEOPLE.min, PEOPLE.max);
+    const budget = roundTo5(dinners * people * rand(PER_SERVING.min, PER_SERVING.max));
+    return [
+      { cls: "store", final: pick(STORES), decoy: () => pick(STORES) },
+      { cls: "", final: fmtDinners(dinners), decoy: () => fmtDinners(randInt(DINNERS.min, DINNERS.max)) },
+      { cls: "", final: fmtPeople(people), decoy: () => fmtPeople(randInt(PEOPLE.min, PEOPLE.max)) },
+      { cls: "", final: pick(RESTRICTIONS), decoy: () => pick(RESTRICTIONS) },
+      { cls: "money", final: fmtMoney(budget),
+        decoy: () => fmtMoney(roundTo5(rand(Math.max(BUDGET_FLOOR, budget * 0.4), budget * 3.5))) },
+    ];
+  }
+
+  // Flicker through decoys with slowing intervals, then land on the final value.
+  function spin(el, item) {
+    return new Promise((resolve) => {
+      const flips = randInt(9, 13);
+      let i = 0;
+      let last = null;
+      el.classList.add("spinning");
+      const tick = () => {
+        if (i >= flips) {
+          el.textContent = item.final;
+          el.classList.remove("spinning");
+          el.classList.add("landed");
+          setTimeout(resolve, 380);
+          return;
+        }
+        let v;
+        do { v = item.decoy(); } while ((v === last || v === item.final) && Math.random() < 0.9);
+        el.textContent = v;
+        last = v;
+        i++;
+        const t = i / flips;
+        setTimeout(tick, 55 + 300 * t * t);   // ease-out: fast at first, slower near the end
+      };
+      tick();
+    });
+  }
+
+  async function onTap() {
+    if (busy) return;
+    hintEl.classList.add("hidden");
+
+    if (!round || step >= round.length) {
+      if (round) {
+        busy = true;
+        linesEl.classList.add("fading");
+        await new Promise((r) => setTimeout(r, 350));
+        linesEl.innerHTML = "";
+        linesEl.classList.remove("fading");
+        busy = false;
+      }
+      round = newRound();
+      step = 0;
+    }
+
+    busy = true;
+    const item = round[step++];
+    const el = document.createElement("div");
+    el.className = "line " + item.cls;
+    linesEl.appendChild(el);
+    await spin(el, item);
+    busy = false;
+  }
+
+  document.addEventListener("pointerdown", (e) => { e.preventDefault(); onTap(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === " " || e.key === "Enter") { e.preventDefault(); onTap(); }
+  });
+  document.addEventListener("gesturestart", (e) => e.preventDefault());
+
+  // Keep the screen awake while filming, where supported.
+  if ("wakeLock" in navigator) {
+    const lock = () => navigator.wakeLock.request("screen").catch(() => {});
+    lock();
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) lock(); });
+  }
+})();
+</script>
+</body>
+</html>
