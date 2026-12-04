@@ -81,20 +81,50 @@
 <script>
 (() => {
   // Options mirror the nomozi app (US stores, 1–6 people, its diets and foods to avoid).
-  const STORES = ["Walmart", "Target", "ALDI", "Costco", "Kroger", "Sam’s Club",
-                  "Trader Joe’s", "Whole Foods", "Publix", "H-E-B"];
-  const RESTRICTIONS = ["No chicken", "No beef", "No pork", "No fish",
-                        "Vegetarian", "Vegan", "Pescatarian",
-                        "Gluten-free", "Dairy-free", "Low-carb"];
+  // Each store carries its price level in percent of the app's general US profile.
+  const STORE_LEVELS = {
+    "Walmart": 93, "Target": 99, "ALDI": 89, "Costco": 173, "Kroger": 102, "Sam’s Club": 155,
+    "Trader Joe’s": 103, "Whole Foods": 116, "Publix": 106, "H-E-B": 93,
+  };
+  const STORES = Object.keys(STORE_LEVELS);
+  // Each restriction names the app's budget row it is planned with; foods to skip that the
+  // app's table does not measure get one extra $5 step.
+  const RESTRICTION_ROWS = {
+    "No chicken": ["any", 5], "No beef": ["any", 5], "No pork": ["any", 5], "No fish": ["any", 5],
+    "Vegetarian": ["vegetarian", 0], "Vegan": ["vegan", 0], "Pescatarian": ["any", 0],
+    "Gluten-free": ["any", 0], "Dairy-free": ["any", 0], "Low-carb": ["any", 0],
+  };
+  const RESTRICTIONS = Object.keys(RESTRICTION_ROWS);
   const DINNERS = { min: 3, max: 7 };
   const PEOPLE = { min: 1, max: 6 };
-  const PER_SERVING = { min: 2.0, max: 4.0 };   // dollars per serving
-  const BUDGET_FLOOR = 15;
+
+  // The app's own budget guide (BudgetGuide.swift): the cheapest full week of dinners it can
+  // plan within budget, in dollars, for households of 1…6. Whole packages are bought, so a
+  // week for one person costs almost as much as for two.
+  const CHEAPEST_WEEK = {
+    any: [50, 50, 55, 60, 70, 75],
+    vegetarian: [40, 50, 50, 60, 60, 70],
+    vegan: [45, 45, 55, 60, 70, 75],
+  };
+  // Percent of a full week by number of dinners (1…7).
+  const DINNER_DAY_FACTORS = [23, 34, 67, 67, 78, 100, 100];
+  const BUDGET_MIN = 40;                 // the lowest weekly budget the app accepts
+  const BUDGET_MAX = 250;
+  const BUDGET_EXTRA = [0, 5, 5, 10];    // headroom above the cheapest week
+
+  // The lowest budget, in $5 steps, the app can plan this request within.
+  function cheapestBudget(store, dinners, people, restriction) {
+    const [row, margin] = RESTRICTION_ROWS[restriction];
+    const week = CHEAPEST_WEEK[row][people - 1];
+    const raw = week * DINNER_DAY_FACTORS[dinners - 1] / 100 * STORE_LEVELS[store] / 100;
+    const stepped = Math.ceil(raw / 5 - 1e-9) * 5 + margin;
+    return Math.min(BUDGET_MAX, Math.max(BUDGET_MIN, stepped));
+  }
 
   const rand = (a, b) => a + Math.random() * (b - a);
   const randInt = (a, b) => Math.floor(rand(a, b + 1));
   const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-  const roundTo5 = (n) => Math.max(BUDGET_FLOOR, Math.round(n / 5) * 5);
+  const roundTo5 = (n) => Math.round(n / 5) * 5;
 
   const fmtDinners = (n) => `${n} dinner${n === 1 ? "" : "s"}`;
   const fmtPeople = (n) => `${n} ${n === 1 ? "person" : "people"}`;
@@ -108,14 +138,16 @@
   function newRound() {
     const dinners = randInt(DINNERS.min, DINNERS.max);
     const people = randInt(PEOPLE.min, PEOPLE.max);
-    const budget = roundTo5(dinners * people * rand(PER_SERVING.min, PER_SERVING.max));
+    const store = pick(STORES);
+    const restriction = pick(RESTRICTIONS);
+    const budget = Math.min(BUDGET_MAX, cheapestBudget(store, dinners, people, restriction) + pick(BUDGET_EXTRA));
     return [
-      { cls: "store", final: pick(STORES), decoy: () => pick(STORES) },
+      { cls: "store", final: store, decoy: () => pick(STORES) },
       { cls: "", final: fmtDinners(dinners), decoy: () => fmtDinners(randInt(DINNERS.min, DINNERS.max)) },
       { cls: "", final: fmtPeople(people), decoy: () => fmtPeople(randInt(PEOPLE.min, PEOPLE.max)) },
-      { cls: "", final: pick(RESTRICTIONS), decoy: () => pick(RESTRICTIONS) },
+      { cls: "", final: restriction, decoy: () => pick(RESTRICTIONS) },
       { cls: "money", final: fmtMoney(budget),
-        decoy: () => fmtMoney(roundTo5(rand(Math.max(BUDGET_FLOOR, budget * 0.4), budget * 3.5))) },
+        decoy: () => fmtMoney(roundTo5(rand(BUDGET_MIN, Math.max(150, budget * 2)))) },
     ];
   }
 
