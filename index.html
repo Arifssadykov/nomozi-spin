@@ -9,6 +9,9 @@
 <meta name="apple-mobile-web-app-title" content="Spin">
 <meta name="theme-color" content="#f6f9fc">
 <title>Grocery Challenge</title>
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="preload" as="image" href="logo.jpg">
 <style>
   :root {
     --bg-top: #fbfdff;
@@ -62,20 +65,61 @@
   .line.landed { animation: land .38s cubic-bezier(.3, 1.6, .5, 1); }
   @keyframes appear { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   @keyframes land { 0% { transform: scale(1); } 45% { transform: scale(1.12); } 100% { transform: scale(1); } }
+  /* Logo: large and centered on the start screen, then docks in the bottom-right corner. */
+  :root {
+    --logo-big: min(42vw, 30vh);
+    --logo-small: max(44px, min(9vw, 8vh));
+    --logo-margin: min(3.5vw, 3.5vh);
+  }
+  #logo {
+    position: fixed;
+    left: 50%; top: 45%;
+    width: var(--logo-big); height: var(--logo-big);
+    transform: translate(-50%, -50%);
+    transition: left .7s cubic-bezier(.65, 0, .2, 1), top .7s cubic-bezier(.65, 0, .2, 1),
+                width .7s cubic-bezier(.65, 0, .2, 1), height .7s cubic-bezier(.65, 0, .2, 1);
+    pointer-events: none;
+    z-index: 2;
+  }
+  #logo img {
+    display: block; width: 100%; height: 100%;
+    border-radius: 23%;
+    box-shadow: 0 .02em .05em rgba(38, 85, 252, .25), 0 .07em .16em rgba(38, 85, 252, .32);
+    font-size: var(--logo-big);
+    animation: float 3.2s ease-in-out infinite;
+    transition: box-shadow .7s ease;
+  }
+  #logo.docked {
+    left: calc(100% - var(--logo-margin) - var(--logo-small) / 2 - env(safe-area-inset-right));
+    top: calc(100% - var(--logo-margin) - var(--logo-small) / 2 - env(safe-area-inset-bottom));
+    width: var(--logo-small); height: var(--logo-small);
+  }
+  #logo.docked img {
+    animation: none;
+    box-shadow: 0 .008em .03em rgba(38, 85, 252, .3);
+  }
+  @keyframes float {
+    0%, 100% { transform: translateY(0) rotate(-2deg); }
+    50% { transform: translateY(-3.5%) rotate(2deg); }
+  }
   #hint {
     position: fixed; left: 0; right: 0;
-    bottom: calc(env(safe-area-inset-bottom) + 4vh);
+    top: calc(45% + var(--logo-big) / 2 + min(5vw, 4.5vh));
     text-align: center;
-    font-size: min(3.6vw, 2.4vh);
+    font-size: min(4.4vw, 3vh);
+    font-weight: 600;
+    letter-spacing: .02em;
     color: var(--ink-soft);
-    opacity: .55;
-    transition: opacity .4s ease;
+    transition: opacity .3s ease;
+    animation: pulse 2.4s ease-in-out infinite;
   }
-  #hint.hidden { opacity: 0; }
+  #hint.hidden { opacity: 0; animation: none; }
+  @keyframes pulse { 0%, 100% { opacity: .45; } 50% { opacity: .95; } }
 </style>
 </head>
 <body>
 <div id="stage"><div id="lines"></div></div>
+<div id="logo"><img src="logo.jpg" alt="nomozi" draggable="false"></div>
 <div id="hint">tap anywhere</div>
 
 <script>
@@ -134,6 +178,7 @@
   let busy = false;
   const linesEl = document.getElementById("lines");
   const hintEl = document.getElementById("hint");
+  const logoEl = document.getElementById("logo");
 
   function newRound() {
     const dinners = randInt(DINNERS.min, DINNERS.max);
@@ -283,6 +328,10 @@
     busy = true;
     initAudio();
     hintEl.classList.add("hidden");
+    if (!logoEl.classList.contains("docked")) {
+      logoEl.classList.add("docked");   // first tap: the logo glides to its corner, then the round starts
+      await wait(650);
+    }
 
     if (round) {
       linesEl.classList.add("fading");
