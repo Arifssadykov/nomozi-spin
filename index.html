@@ -195,9 +195,21 @@
       const Ctx = window.AudioContext || window.webkitAudioContext;
       if (!Ctx) return;
       audio = new Ctx();
+      // Loudness: drive the mix hard into a soft limiter. Peaks stay just under full scale
+      // (no harsh clipping), while the body of every sound comes out much louder.
       master = audio.createGain();
-      master.gain.value = 1;
-      master.connect(audio.destination);
+      master.gain.value = 2.6;
+      const limiter = audio.createWaveShaper();
+      const curve = new Float32Array(2049);
+      for (let i = 0; i < curve.length; i++) {
+        const x = (i / (curve.length - 1)) * 2 - 1;   // input −1…1 maps to a drive of −4…4
+        curve[i] = Math.tanh(x * 4) * 0.98;
+      }
+      limiter.curve = curve;
+      limiter.oversample = "4x";
+      const pre = audio.createGain();
+      pre.gain.value = 1 / 4;
+      master.connect(pre).connect(limiter).connect(audio.destination);
     }
     if (audio.state === "suspended") audio.resume();
   }
